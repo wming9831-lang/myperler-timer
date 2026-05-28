@@ -1,0 +1,800 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>拼豆店计时系统</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.0/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f5f5f5;color:#333;min-height:100vh}
+.header{background:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;box-shadow:0 1px 3px rgba(0,0,0,0.1);position:sticky;top:0;z-index:100}
+.header h1{font-size:18px;font-weight:600}
+.header .stats{display:flex;gap:16px;font-size:13px}
+.header .stats span{color:#666}
+.header .stats b{color:#333;margin-left:4px}
+.actions{background:#fff;padding:12px 16px;display:flex;gap:10px;flex-wrap:wrap;border-bottom:1px solid #eee}
+.btn{border:none;padding:8px 16px;border-radius:6px;font-size:14px;cursor:pointer;transition:opacity 0.2s}
+.btn:hover{opacity:0.85}
+.btn-primary{background:#1890ff;color:#fff}
+.btn-success{background:#52c41a;color:#fff}
+.btn-warning{background:#faad14;color:#fff}
+.btn-danger{background:#ff4d4f;color:#fff}
+.btn-default{background:#f0f0f0;color:#333}
+.btn-sm{padding:6px 12px;font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;padding:16px}
+@media(min-width:768px){.grid{grid-template-columns:repeat(4,1fr)}}
+@media(min-width:1024px){.grid{grid-template-columns:repeat(6,1fr)}}
+.table-card{background:#fff;border-radius:10px;padding:16px;border-left:4px solid #d9d9d9;cursor:pointer;transition:transform 0.1s,box-shadow 0.2s;position:relative}
+.table-card:hover{transform:translateY(-2px);box-shadow:0 4px 12px rgba(0,0,0,0.1)}
+.table-card.status-idle{border-left-color:#52c41a}
+.table-card.status-running{border-left-color:#ff4d4f}
+.table-card.status-paused{border-left-color:#faad14}
+.table-card .table-no{font-size:20px;font-weight:bold;color:#333}
+.table-card .table-status{position:absolute;top:12px;right:12px;font-size:11px;padding:2px 8px;border-radius:4px;background:#f5f5f5;color:#666}
+.table-card.status-idle .table-status{background:#f6ffed;color:#52c41a}
+.table-card.status-running .table-status{background:#fff2f0;color:#ff4d4f}
+.table-card.status-paused .table-status{background:#fffbe6;color:#faad14}
+.table-card .package-name{font-size:13px;color:#666;margin-top:6px}
+.table-card .timer{font-size:18px;font-family:'Courier New',monospace;font-weight:bold;color:#333;margin-top:8px}
+.table-card .amount{font-size:15px;color:#ff4d4f;font-weight:bold;margin-top:4px}
+.modal{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:1000;padding:16px}
+.modal-content{background:#fff;border-radius:12px;padding:24px;width:100%;max-width:420px;max-height:85vh;overflow-y:auto}
+.modal-title{font-size:18px;font-weight:bold;margin-bottom:20px;text-align:center}
+.section-title{font-size:14px;color:#666;margin:16px 0 8px}
+.package-list{display:flex;flex-direction:column;gap:8px}
+.package-item{border:2px solid #d9d9d9;border-radius:8px;padding:12px;display:flex;justify-content:space-between;align-items:center;cursor:pointer}
+.package-item.active{border-color:#1890ff;background:#f0f5ff}
+.package-item .pkg-name{font-size:15px;font-weight:500}
+.package-item .pkg-price{font-size:14px;color:#ff4d4f;font-weight:bold}
+.input{width:100%;padding:10px;border:1px solid #d9d9d9;border-radius:6px;font-size:14px;margin-bottom:12px}
+.live-info{background:#f6ffed;border-radius:8px;padding:16px;margin-bottom:16px}
+.live-row{display:flex;justify-content:space-between;padding:6px 0;font-size:15px}
+.live-row .val{font-weight:bold;color:#333}
+.qrcode-section{text-align:center;margin-top:20px;padding-top:20px;border-top:1px solid #f0f0f0}
+.qrcode-section canvas{margin:0 auto}
+.qrcode-tip{font-size:12px;color:#999;margin-top:8px;display:block}
+.bill-row{display:flex;justify-content:space-between;padding:8px 0;font-size:15px;color:#666}
+.bill-row.total{border-top:2px solid #f0f0f0;margin-top:8px;padding-top:12px;font-size:18px;color:#333;font-weight:bold}
+.bill-row.total .val{color:#ff4d4f;font-size:22px}
+.empty{text-align:center;color:#999;padding:60px 20px}
+.empty-icon{font-size:48px;margin-bottom:12px}
+.config-panel{background:#fff;padding:20px;margin:16px;border-radius:10px}
+.config-panel h2{font-size:16px;margin-bottom:16px}
+.config-panel .field{margin-bottom:12px}
+.config-panel label{display:block;font-size:13px;color:#666;margin-bottom:4px}
+.config-panel input{width:100%;padding:10px;border:1px solid #d9d9d9;border-radius:6px;font-size:14px}
+.config-panel .hint{font-size:12px;color:#999;margin-top:4px}
+.customer-view{display:flex;flex-direction:column;align-items:center;padding:40px 20px}
+.customer-view .status-badge{font-size:14px;padding:6px 16px;border-radius:20px;margin-bottom:24px}
+.customer-view .status-badge.running{background:#f6ffed;color:#52c41a}
+.customer-view .status-badge.paused{background:#fffbe6;color:#faad14}
+.customer-view .table-name{font-size:18px;color:#666;margin-bottom:30px}
+.customer-view .big-timer{background:#000;border-radius:16px;padding:40px 50px;margin-bottom:30px;box-shadow:0 8px 32px rgba(0,0,0,0.2)}
+.customer-view .big-timer .time{font-size:56px;color:#00ff88;font-family:'Courier New',monospace;font-weight:bold;letter-spacing:2px}
+.customer-view .amount-card{background:#fff;border-radius:12px;padding:24px;width:100%;max-width:320px;margin-bottom:20px}
+.customer-view .amount-row{display:flex;justify-content:space-between;padding:8px 0;font-size:16px;color:#666}
+.customer-view .amount-row.total{border-top:2px solid #f0f0f0;margin-top:8px;padding-top:16px;font-size:20px;color:#333;font-weight:bold}
+.customer-view .amount-row.total .val{color:#ff4d4f;font-size:28px}
+.customer-view .notice{background:#e6f7ff;border:1px solid #91d5ff;border-radius:8px;padding:14px;width:100%;max-width:320px;text-align:center;color:#1890ff;font-size:14px}
+.customer-view .refresh-hint{color:#999;font-size:12px;margin-top:16px}
+.hidden{display:none !important}
+</style>
+</head>
+<body>
+
+<!-- 配置面板（首次使用显示） -->
+<div id="configPanel" class="config-panel hidden">
+  <h2>🔧 首次配置</h2>
+  <div class="field">
+    <label>Supabase URL</label>
+    <input type="text" id="sbUrl" placeholder="https://xxxx.supabase.co">
+    <div class="hint">在 Supabase Project Settings → API 中找到 Project URL</div>
+  </div>
+  <div class="field">
+    <label>Supabase Anon Key</label>
+    <input type="text" id="sbKey" placeholder="eyJ...">
+    <div class="hint">在 Supabase Project Settings → API 中找到 anon public</div>
+  </div>
+  <button class="btn btn-primary" onclick="saveConfig()">保存配置</button>
+  <div class="hint" style="margin-top:16px">
+    还没有 Supabase 账号？<a href="https://supabase.com" target="_blank">点击这里免费注册</a>，创建项目后把上面的两个值复制过来。
+  </div>
+</div>
+
+<!-- 店家管理端 -->
+<div id="adminView" class="hidden">
+  <div class="header">
+    <h1>🎨 拼豆店计时系统</h1>
+    <div class="stats">
+      <span>总桌位<b id="statTotal">0</b></span>
+      <span>空闲<b id="statIdle" style="color:#52c41a">0</b></span>
+      <span>使用中<b id="statRun" style="color:#ff4d4f">0</b></span>
+      <span>暂停<b id="statPause" style="color:#faad14">0</b></span>
+    </div>
+  </div>
+  <div class="actions">
+    <button class="btn btn-primary btn-sm" onclick="showPackageModal()">套餐管理</button>
+    <button class="btn btn-default btn-sm" onclick="showHistory()">历史订单</button>
+    <button class="btn btn-default btn-sm" onclick="editConfig()">修改配置</button>
+  </div>
+  <div id="tableGrid" class="grid"></div>
+</div>
+
+<!-- 顾客查看端 -->
+<div id="customerView" class="customer-view hidden">
+  <div id="custStatus" class="status-badge running">计时中</div>
+  <div class="table-name" id="custTableName">--</div>
+  <div class="big-timer">
+    <div class="time" id="custTimer">00:00:00</div>
+  </div>
+  <div class="amount-card">
+    <div class="amount-row">
+      <span>套餐</span>
+      <span id="custPkg">--</span>
+    </div>
+    <div class="amount-row">
+      <span>当前费用</span>
+      <span id="custAmount">¥0.00</span>
+    </div>
+    <div class="amount-row" id="custDepositRow">
+      <span>已收押金</span>
+      <span id="custDeposit">¥0.00</span>
+    </div>
+    <div class="amount-row total">
+      <span>应付金额</span>
+      <span class="val" id="custPayable">¥0.00</span>
+    </div>
+  </div>
+  <div class="notice">由店家统一操作计时，顾客端仅可查看</div>
+  <div class="refresh-hint">数据每5秒自动刷新</div>
+</div>
+
+<!-- 弹窗：桌位操作 -->
+<div id="tableModal" class="modal hidden" onclick="if(event.target===this)closeTableModal()">
+  <div class="modal-content">
+    <div class="modal-title" id="modalTitle">桌位操作</div>
+    <div id="modalBody"></div>
+  </div>
+</div>
+
+<!-- 弹窗：套餐管理 -->
+<div id="pkgModal" class="modal hidden" onclick="if(event.target===this)closePkgModal()">
+  <div class="modal-content" style="max-width:500px">
+    <div class="modal-title">套餐管理</div>
+    <div id="pkgList"></div>
+    <div style="margin-top:16px;padding-top:16px;border-top:1px solid #f0f0f0">
+      <div class="section-title">新增/编辑套餐</div>
+      <input class="input" id="pkgName" placeholder="套餐名称">
+      <select class="input" id="pkgType">
+        <option value="1">按时计费（元/小时，半小时进制）</option>
+        <option value="2">按次计费（元/次，不限时）</option>
+      </select>
+      <input class="input" id="pkgPrice" type="number" placeholder="价格">
+      <input class="input" id="pkgMin" type="number" placeholder="最低消费（按时计费时生效）">
+      <input class="input" id="pkgColor" placeholder="显示颜色，如 #1890ff">
+      <button class="btn btn-success" onclick="savePackage()">保存套餐</button>
+    </div>
+    <button class="btn btn-default" style="margin-top:12px" onclick="closePkgModal()">关闭</button>
+  </div>
+</div>
+
+<!-- 弹窗：历史订单 -->
+<div id="historyModal" class="modal hidden" onclick="if(event.target===this)closeHistoryModal()">
+  <div class="modal-content" style="max-width:500px">
+    <div class="modal-title">历史订单</div>
+    <div style="display:flex;justify-content:space-between;margin-bottom:16px;padding:12px;background:#f5f5f5;border-radius:8px">
+      <span>今日订单：<b id="todayCount">0</b>笔</span>
+      <span>今日收入：<b id="todayAmount">¥0</b></span>
+    </div>
+    <div id="historyList"></div>
+    <button class="btn btn-default" style="margin-top:12px" onclick="closeHistoryModal()">关闭</button>
+  </div>
+</div>
+
+<script>
+// ==================== 全局变量 ====================
+let supabase = null;
+let tables = [];
+let packages = [];
+let currentModalTable = null;
+let selectedPkgId = '';
+let refreshTimer = null;
+let liveTimer = null;
+
+// ==================== 配置管理 ====================
+function getConfig() {
+  const url = localStorage.getItem('sb_url');
+  const key = localStorage.getItem('sb_key');
+  return url && key ? { url, key } : null;
+}
+
+function saveConfig() {
+  const url = document.getElementById('sbUrl').value.trim();
+  const key = document.getElementById('sbKey').value.trim();
+  if (!url || !key) { alert('请填写完整'); return; }
+  localStorage.setItem('sb_url', url);
+  localStorage.setItem('sb_key', key);
+  location.reload();
+}
+
+function editConfig() {
+  document.getElementById('configPanel').classList.remove('hidden');
+  document.getElementById('adminView').classList.add('hidden');
+}
+
+// ==================== 初始化 Supabase ====================
+function initSupabase() {
+  const cfg = getConfig();
+  if (!cfg) {
+    document.getElementById('configPanel').classList.remove('hidden');
+    return false;
+  }
+  supabase = window.supabase.createClient(cfg.url, cfg.key);
+  return true;
+}
+
+// ==================== 工具函数 ====================
+function formatTime(seconds) {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  return String(h).padStart(2,'0') + ':' + String(m).padStart(2,'0') + ':' + String(s).padStart(2,'0');
+}
+
+function formatDate(d) {
+  if (!d) return '--';
+  const date = new Date(d);
+  const M = String(date.getMonth()+1).padStart(2,'0');
+  const D = String(date.getDate()).padStart(2,'0');
+  const h = String(date.getHours()).padStart(2,'0');
+  const m = String(date.getMinutes()).padStart(2,'0');
+  return M + '-' + D + ' ' + h + ':' + m;
+}
+
+function nowISO() { return new Date().toISOString(); }
+
+function calcAmount(session, pkg) {
+  let actualSeconds;
+  const now = Date.now();
+  const start = new Date(session.start_time).getTime();
+  const paused = session.total_paused_seconds || 0;
+
+  if (session.status === 1) {
+    actualSeconds = Math.floor((now - start) / 1000) - paused;
+  } else if (session.status === 2 && session.pause_time) {
+    actualSeconds = Math.floor((new Date(session.pause_time).getTime() - start) / 1000) - paused;
+  } else {
+    actualSeconds = session.actual_seconds || 0;
+  }
+
+  let amount = 0;
+  if (pkg.price_type === 1) {
+    const halfHours = Math.ceil(actualSeconds / 1800);
+    amount = halfHours * (pkg.unit_price / 2);
+    if (amount < pkg.min_charge) amount = pkg.min_charge;
+  } else {
+    amount = pkg.unit_price;
+  }
+  return { actualSeconds, amount: Math.round(amount * 100) / 100 };
+}
+
+// ==================== 数据操作 ====================
+async function loadPackages() {
+  const { data, error } = await supabase.from('packages').select('*').order('created_at', { ascending: false });
+  if (error) { console.error(error); return []; }
+  packages = data || [];
+  return packages;
+}
+
+async function loadTables() {
+  await loadPackages();
+  const { data, error } = await supabase.from('tables').select('*').order('table_no', { ascending: true });
+  if (error) { console.error(error); return; }
+  tables = data || [];
+  tables.forEach(t => {
+    const pkg = packages.find(p => p.id === t.package_id);
+    t.packageName = pkg ? pkg.name : '未设置';
+  });
+  renderTables();
+}
+
+async function getTableStatus(tableId) {
+  const table = tables.find(t => t.id === tableId);
+  if (!table || table.status === 0) return null;
+
+  const { data: sessions } = await supabase.from('sessions')
+    .select('*')
+    .eq('table_id', tableId)
+    .eq('status', table.status)
+    .order('created_at', { ascending: false })
+    .limit(1);
+
+  if (!sessions || !sessions.length) return null;
+  const session = sessions[0];
+  const pkg = packages.find(p => p.id === session.package_id);
+  if (!pkg) return null;
+
+  const { actualSeconds, amount } = calcAmount(session, pkg);
+  return {
+    session,
+    pkg,
+    actualSeconds,
+    actualTimeStr: formatTime(actualSeconds),
+    currentAmount: amount,
+    depositPaid: session.deposit_paid || 0,
+    payable: Math.round((amount - (session.deposit_paid || 0)) * 100) / 100
+  };
+}
+
+// ==================== 渲染 ====================
+function renderTables() {
+  const grid = document.getElementById('tableGrid');
+  if (!tables.length) {
+    grid.innerHTML = '<div class="empty"><div class="empty-icon">🎨</div>暂无桌位，请在Supabase数据库中添加</div>';
+    updateStats();
+    return;
+  }
+
+  grid.innerHTML = tables.map(t => {
+    const statusClass = t.status === 0 ? 'status-idle' : t.status === 1 ? 'status-running' : 'status-paused';
+    const statusText = t.status === 0 ? '空闲' : t.status === 1 ? '进行中' : '暂停';
+    let timerHtml = '';
+    if (t.status !== 0 && t.liveData) {
+      timerHtml = `<div class="timer">${t.liveData.actualTimeStr}</div><div class="amount">¥${t.liveData.currentAmount}</div>`;
+    }
+    return `<div class="table-card ${statusClass}" onclick="openTableModal('${t.id}')">
+      <div class="table-no">${t.table_no}</div>
+      <div class="table-status">${statusText}</div>
+      <div class="package-name">${t.packageName}</div>
+      ${timerHtml}
+    </div>`;
+  }).join('');
+
+  updateStats();
+}
+
+function updateStats() {
+  document.getElementById('statTotal').textContent = tables.length;
+  document.getElementById('statIdle').textContent = tables.filter(t => t.status === 0).length;
+  document.getElementById('statRun').textContent = tables.filter(t => t.status === 1).length;
+  document.getElementById('statPause').textContent = tables.filter(t => t.status === 2).length;
+}
+
+async function refreshLiveData() {
+  let changed = false;
+  for (const t of tables) {
+    if (t.status !== 0) {
+      const live = await getTableStatus(t.id);
+      if (live) {
+        const old = JSON.stringify(t.liveData);
+        t.liveData = live;
+        if (old !== JSON.stringify(live)) changed = true;
+      }
+    }
+  }
+  if (changed) renderTables();
+
+  if (currentModalTable && !document.getElementById('tableModal').classList.contains('hidden')) {
+    const table = tables.find(t => t.id === currentModalTable.id);
+    if (table && table.liveData) {
+      updateModalLive(table);
+    }
+  }
+}
+
+// ==================== 弹窗操作 ====================
+async function openTableModal(tableId) {
+  const table = tables.find(t => t.id === tableId);
+  if (!table) return;
+  currentModalTable = table;
+
+  const live = table.status !== 0 ? await getTableStatus(tableId) : null;
+  table.liveData = live;
+
+  document.getElementById('modalTitle').textContent = table.table_no + ' - ' + (table.name || '');
+  const body = document.getElementById('modalBody');
+
+  if (table.status === 0) {
+    body.innerHTML = `
+      <div class="section-title">选择套餐</div>
+      <div class="package-list">
+        ${packages.map(p => `<div class="package-item ${selectedPkgId === p.id ? 'active' : ''}" onclick="selectPkg('${p.id}')" style="border-color:${p.color || '#d9d9d9'}">
+          <span class="pkg-name">${p.name}</span>
+          <span class="pkg-price">${p.price_type === 1 ? '¥'+p.unit_price+'/小时' : '¥'+p.unit_price+'/次'}</span>
+        </div>`).join('')}
+      </div>
+      <div class="section-title">押金（可选）</div>
+      <input class="input" type="number" id="depositInput" placeholder="0" value="0">
+      <button class="btn btn-success" onclick="startSession()" id="btnStart">确认开台</button>
+      <div class="qrcode-section">
+        <div id="qrcodeBox"></div>
+        <span class="qrcode-tip">${table.qrcode_url ? '长按或右键保存二维码，打印贴桌上' : '点击下方按钮生成二维码'}</span>
+        ${table.qrcode_url ? '' : '<button class="btn btn-default btn-sm" onclick="generateQR()" style="margin-top:8px">生成二维码</button>'}
+      </div>
+      <button class="btn btn-default" style="margin-top:12px" onclick="closeTableModal()">关闭</button>
+    `;
+    selectedPkgId = table.package_id || (packages[0] ? packages[0].id : '');
+    if (table.qrcode_url) {
+      setTimeout(() => showQR(table.qrcode_url), 100);
+    }
+  } else if (table.status === 1) {
+    body.innerHTML = `
+      <div class="live-info">
+        <div class="live-row"><span>已用时长</span><span class="val" id="liveTime">${live ? live.actualTimeStr : '--'}</span></div>
+        <div class="live-row"><span>当前费用</span><span class="val" id="liveAmount">¥${live ? live.currentAmount : '0'}</span></div>
+        ${live && live.depositPaid > 0 ? `<div class="live-row"><span>已收押金</span><span class="val">¥${live.depositPaid}</span></div>` : ''}
+        <div class="live-row"><span>应付金额</span><span class="val" style="color:#ff4d4f;font-size:20px" id="livePayable">¥${live ? live.payable : '0'}</span></div>
+      </div>
+      <button class="btn btn-warning" onclick="pauseSession()">暂停计时</button>
+      <button class="btn btn-danger" onclick="prepareEnd()">结束并结账</button>
+      <button class="btn btn-default" style="margin-top:12px" onclick="closeTableModal()">关闭</button>
+    `;
+  } else {
+    body.innerHTML = `
+      <div class="live-info">
+        <div class="live-row"><span>已用时长</span><span class="val" id="liveTime">${live ? live.actualTimeStr : '--'}</span></div>
+        <div class="live-row"><span>当前费用</span><span class="val" id="liveAmount">¥${live ? live.currentAmount : '0'}</span></div>
+      </div>
+      <button class="btn btn-success" onclick="resumeSession()">恢复计时</button>
+      <button class="btn btn-danger" onclick="prepareEnd()">结束并结账</button>
+      <button class="btn btn-default" style="margin-top:12px" onclick="closeTableModal()">关闭</button>
+    `;
+  }
+
+  document.getElementById('tableModal').classList.remove('hidden');
+}
+
+function updateModalLive(table) {
+  const live = table.liveData;
+  if (!live) return;
+  const timeEl = document.getElementById('liveTime');
+  if (timeEl) timeEl.textContent = live.actualTimeStr;
+  const amtEl = document.getElementById('liveAmount');
+  if (amtEl) amtEl.textContent = '¥' + live.currentAmount;
+  const payEl = document.getElementById('livePayable');
+  if (payEl) payEl.textContent = '¥' + live.payable;
+}
+
+function closeTableModal() {
+  document.getElementById('tableModal').classList.add('hidden');
+  currentModalTable = null;
+}
+
+function selectPkg(id) {
+  selectedPkgId = id;
+  document.querySelectorAll('.package-item').forEach(el => el.classList.remove('active'));
+  event.currentTarget.classList.add('active');
+}
+
+function showQR(url) {
+  const box = document.getElementById('qrcodeBox');
+  if (!box) return;
+  box.innerHTML = '';
+  const canvas = document.createElement('canvas');
+  box.appendChild(canvas);
+  QRCode.toCanvas(canvas, url, { width: 200, margin: 2 });
+}
+
+// ==================== 业务操作 ====================
+async function startSession() {
+  const deposit = parseFloat(document.getElementById('depositInput').value) || 0;
+  if (!selectedPkgId) { alert('请选择套餐'); return; }
+
+  const tableId = currentModalTable.id;
+  const now = nowISO();
+
+  const { data: sessionData, error: sErr } = await supabase.from('sessions').insert({
+    table_id: tableId,
+    package_id: selectedPkgId,
+    status: 1,
+    start_time: now,
+    pause_time: null,
+    total_paused_seconds: 0,
+    end_time: null,
+    actual_seconds: 0,
+    total_amount: 0,
+    deposit_paid: deposit,
+    logs: [{ action: 'start', time: now, operator: 'admin' }],
+    created_at: now
+  }).select();
+
+  if (sErr || !sessionData) { alert('开台失败：' + (sErr?.message || '未知错误')); return; }
+
+  await supabase.from('tables').update({
+    status: 1,
+    current_session_id: sessionData[0].id,
+    package_id: selectedPkgId,
+    updated_at: now
+  }).eq('id', tableId);
+
+  closeTableModal();
+  loadTables();
+}
+
+async function pauseSession() {
+  const table = currentModalTable;
+  const { data: sessions } = await supabase.from('sessions')
+    .select('*').eq('id', table.current_session_id).limit(1);
+  if (!sessions || !sessions.length || sessions[0].status !== 1) { alert('状态错误'); return; }
+
+  const now = nowISO();
+  await supabase.from('sessions').update({
+    status: 2,
+    pause_time: now,
+    logs: [...(sessions[0].logs || []), { action: 'pause', time: now, operator: 'admin' }],
+    updated_at: now
+  }).eq('id', table.current_session_id);
+
+  await supabase.from('tables').update({ status: 2, updated_at: now }).eq('id', table.id);
+
+  closeTableModal();
+  loadTables();
+}
+
+async function resumeSession() {
+  const table = currentModalTable;
+  const { data: sessions } = await supabase.from('sessions')
+    .select('*').eq('id', table.current_session_id).limit(1);
+  if (!sessions || !sessions.length || sessions[0].status !== 2) { alert('状态错误'); return; }
+
+  const now = new Date();
+  const pauseTime = new Date(sessions[0].pause_time);
+  const pausedSeconds = Math.floor((now - pauseTime) / 1000);
+  const nowStr = now.toISOString();
+
+  await supabase.from('sessions').update({
+    status: 1,
+    total_paused_seconds: (sessions[0].total_paused_seconds || 0) + pausedSeconds,
+    pause_time: null,
+    logs: [...(sessions[0].logs || []), { action: 'resume', time: nowStr, operator: 'admin' }],
+    updated_at: nowStr
+  }).eq('id', table.current_session_id);
+
+  await supabase.from('tables').update({ status: 1, updated_at: nowStr }).eq('id', table.id);
+
+  closeTableModal();
+  loadTables();
+}
+
+let billData = null;
+
+async function prepareEnd() {
+  const table = currentModalTable;
+  const live = await getTableStatus(table.id);
+  if (!live) return;
+
+  billData = { sessionId: table.current_session_id, ...live, tableNo: table.table_no };
+
+  document.getElementById('modalBody').innerHTML = `
+    <div class="modal-title" style="color:#ff4d4f">结账确认</div>
+    <div class="bill-row"><span>桌位</span><span>${table.table_no}</span></div>
+    <div class="bill-row"><span>使用时长</span><span>${live.actualTimeStr}</span></div>
+    <div class="bill-row"><span>费用合计</span><span>¥${live.currentAmount}</span></div>
+    ${live.depositPaid > 0 ? `<div class="bill-row"><span>已收押金</span><span>-¥${live.depositPaid}</span></div>` : ''}
+    <div class="bill-row total"><span>实付金额</span><span class="val">¥${live.payable}</span></div>
+    <button class="btn btn-success" onclick="confirmEnd()">确认结账</button>
+    <button class="btn btn-default" onclick="openTableModal('${table.id}')">返回</button>
+  `;
+}
+
+async function confirmEnd() {
+  if (!billData) return;
+  const now = nowISO();
+
+  const { data: sessions } = await supabase.from('sessions')
+    .select('*').eq('id', billData.sessionId).limit(1);
+  if (!sessions || !sessions.length) return;
+
+  const pkg = packages.find(p => p.id === sessions[0].package_id);
+  const { actualSeconds, amount } = calcAmount(sessions[0], pkg);
+
+  await supabase.from('sessions').update({
+    status: 3,
+    end_time: now,
+    actual_seconds: actualSeconds,
+    total_amount: amount,
+    logs: [...(sessions[0].logs || []), { action: 'end', time: now, operator: 'admin' }],
+    updated_at: now
+  }).eq('id', billData.sessionId);
+
+  await supabase.from('tables').update({
+    status: 0,
+    current_session_id: null,
+    updated_at: now
+  }).eq('id', sessions[0].table_id);
+
+  alert('结账完成！应收 ¥' + Math.round((amount - (sessions[0].deposit_paid || 0)) * 100) / 100);
+  billData = null;
+  closeTableModal();
+  loadTables();
+}
+
+async function generateQR() {
+  const table = currentModalTable;
+  const baseUrl = location.origin + location.pathname;
+  const qrUrl = baseUrl + '?table=' + table.id;
+
+  await supabase.from('tables').update({
+    qrcode_url: qrUrl,
+    updated_at: nowISO()
+  }).eq('id', table.id);
+
+  table.qrcode_url = qrUrl;
+  showQR(qrUrl);
+  document.querySelector('.qrcode-tip').textContent = '长按或右键保存二维码，打印贴桌上';
+  event.target.style.display = 'none';
+}
+
+// ==================== 套餐管理 ====================
+async function showPackageModal() {
+  await loadPackages();
+  const list = document.getElementById('pkgList');
+  list.innerHTML = packages.length ? packages.map(p => `
+    <div class="package-item" style="border-color:${p.color || '#d9d9d9'};margin-bottom:8px">
+      <div>
+        <div class="pkg-name">${p.name}</div>
+        <div style="font-size:12px;color:#999">${p.price_type === 1 ? '按时 ¥'+p.unit_price+'/h 最低¥'+p.min_charge : '按次 ¥'+p.unit_price}</div>
+      </div>
+      <button class="btn btn-danger btn-sm" onclick="deletePackage('${p.id}')">删除</button>
+    </div>
+  `).join('') : '<div class="empty">暂无套餐</div>';
+
+  document.getElementById('pkgModal').classList.remove('hidden');
+}
+
+function closePkgModal() {
+  document.getElementById('pkgModal').classList.add('hidden');
+}
+
+async function savePackage() {
+  const name = document.getElementById('pkgName').value.trim();
+  const priceType = parseInt(document.getElementById('pkgType').value);
+  const price = parseFloat(document.getElementById('pkgPrice').value);
+  const minCharge = parseFloat(document.getElementById('pkgMin').value) || 0;
+  const color = document.getElementById('pkgColor').value.trim() || '#1890ff';
+
+  if (!name || !price) { alert('请填写完整'); return; }
+
+  await supabase.from('packages').insert({
+    name, price_type: priceType, unit_price: price, min_charge: minCharge, color,
+    created_at: nowISO()
+  });
+
+  document.getElementById('pkgName').value = '';
+  document.getElementById('pkgPrice').value = '';
+  document.getElementById('pkgMin').value = '';
+  showPackageModal();
+  loadTables();
+}
+
+async function deletePackage(id) {
+  if (!confirm('确定删除此套餐？')) return;
+  await supabase.from('packages').delete().eq('id', id);
+  showPackageModal();
+  loadTables();
+}
+
+// ==================== 历史订单 ====================
+async function showHistory() {
+  const { data } = await supabase.from('sessions')
+    .select('*').eq('status', 3).order('end_time', { ascending: false }).limit(100);
+
+  const today = new Date();
+  today.setHours(0,0,0,0);
+  let todayCount = 0, todayAmount = 0;
+
+  const list = document.getElementById('historyList');
+  if (!data || !data.length) {
+    list.innerHTML = '<div class="empty">暂无历史订单</div>';
+  } else {
+    list.innerHTML = data.map(s => {
+      const endTime = s.end_time ? new Date(s.end_time) : null;
+      const isToday = endTime && endTime >= today;
+      if (isToday) { todayCount++; todayAmount += s.total_amount || 0; }
+
+      const table = tables.find(t => t.id === s.table_id);
+      const pkg = packages.find(p => p.id === s.package_id);
+      return `<div class="card" style="background:#fff;padding:12px;margin-bottom:8px;border-radius:8px">
+        <div style="display:flex;justify-content:space-between">
+          <b>${table ? table.table_no : s.table_id}</b>
+          <span style="color:#ff4d4f;font-weight:bold">¥${s.total_amount || 0}</span>
+        </div>
+        <div style="font-size:13px;color:#666;margin-top:4px">
+          ${pkg ? pkg.name : ''} · ${formatTime(s.actual_seconds || 0)}
+        </div>
+        <div style="font-size:12px;color:#999;margin-top:4px">
+          ${formatDate(s.start_time)} ~ ${formatDate(s.end_time)}
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  document.getElementById('todayCount').textContent = todayCount;
+  document.getElementById('todayAmount').textContent = '¥' + Math.round(todayAmount * 100) / 100;
+  document.getElementById('historyModal').classList.remove('hidden');
+}
+
+function closeHistoryModal() {
+  document.getElementById('historyModal').classList.add('hidden');
+}
+
+// ==================== 顾客端 ====================
+async function showCustomerView(tableId) {
+  document.getElementById('configPanel').classList.add('hidden');
+  document.getElementById('adminView').classList.add('hidden');
+  document.getElementById('customerView').classList.remove('hidden');
+
+  const { data: tableData } = await supabase.from('tables').select('*').eq('id', tableId).limit(1);
+  if (!tableData || !tableData.length) {
+    document.getElementById('custTableName').textContent = '桌位不存在';
+    return;
+  }
+  const table = tableData[0];
+  document.getElementById('custTableName').textContent = table.table_no + ' ' + (table.name || '');
+
+  if (table.status === 0) {
+    document.getElementById('custStatus').textContent = '该桌位当前空闲';
+    document.getElementById('custStatus').className = 'status-badge';
+    document.getElementById('custStatus').style.background = '#f5f5f5';
+    document.getElementById('custStatus').style.color = '#999';
+    document.querySelector('.big-timer').style.display = 'none';
+    document.querySelector('.amount-card').style.display = 'none';
+    return;
+  }
+
+  document.querySelector('.big-timer').style.display = 'block';
+  document.querySelector('.amount-card').style.display = 'block';
+
+  async function refreshCustomer() {
+    const live = await getTableStatus(tableId);
+    if (!live) return;
+
+    const statusEl = document.getElementById('custStatus');
+    if (live.session.status === 1) {
+      statusEl.textContent = '计时中';
+      statusEl.className = 'status-badge running';
+    } else {
+      statusEl.textContent = '已暂停';
+      statusEl.className = 'status-badge paused';
+    }
+
+    document.getElementById('custTimer').textContent = live.actualTimeStr;
+    document.getElementById('custPkg').textContent = live.pkg ? live.pkg.name : '--';
+    document.getElementById('custAmount').textContent = '¥' + live.currentAmount;
+    document.getElementById('custDeposit').textContent = '¥' + live.depositPaid;
+    document.getElementById('custPayable').textContent = '¥' + live.payable;
+
+    if (live.depositPaid > 0) {
+      document.getElementById('custDepositRow').style.display = 'flex';
+    } else {
+      document.getElementById('custDepositRow').style.display = 'none';
+    }
+  }
+
+  refreshCustomer();
+  setInterval(refreshCustomer, 5000);
+}
+
+// ==================== 启动 ====================
+function init() {
+  if (!initSupabase()) return;
+
+  const params = new URLSearchParams(location.search);
+  const tableId = params.get('table');
+
+  if (tableId) {
+    showCustomerView(tableId);
+  } else {
+    document.getElementById('configPanel').classList.add('hidden');
+    document.getElementById('adminView').classList.remove('hidden');
+    loadTables();
+    refreshTimer = setInterval(refreshLiveData, 5000);
+  }
+}
+
+init();
+</script>
+</body>
+</html>
